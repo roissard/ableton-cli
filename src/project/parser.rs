@@ -48,11 +48,15 @@ fn collect_all_sample_refs(live_set: &Node) -> Vec<SampleRef> {
 }
 
 fn parse_tempo(live_set: &Node) -> Result<Tempo> {
-    let master_track = child(live_set, "MasterTrack").ok_or(Error::MissingElement("MasterTrack"))?;
-    let device_chain =
-        child(&master_track, "DeviceChain").ok_or(Error::MissingElement("MasterTrack/DeviceChain"))?;
-    let mixer = child(&device_chain, "Mixer").ok_or(Error::MissingElement("MasterTrack/DeviceChain/Mixer"))?;
-    let tempo_node = child(&mixer, "Tempo").ok_or(Error::MissingElement("MasterTrack/DeviceChain/Mixer/Tempo"))?;
+    let tempo_track = child(live_set, "MasterTrack")
+        .or_else(|| child(live_set, "MainTrack"))
+        .ok_or(Error::MissingElement("MasterTrack or MainTrack"))?;
+    let device_chain = child(&tempo_track, "DeviceChain")
+        .ok_or(Error::MissingElement("tempo track/DeviceChain"))?;
+    let mixer = child(&device_chain, "Mixer")
+        .ok_or(Error::MissingElement("tempo track/DeviceChain/Mixer"))?;
+    let tempo_node = child(&mixer, "Tempo")
+        .ok_or(Error::MissingElement("tempo track/DeviceChain/Mixer/Tempo"))?;
 
     let manual_bpm = child_value_attr(&tempo_node, "Manual", "Value")
         .ok_or(Error::MissingElement("Tempo/Manual"))?
@@ -64,7 +68,7 @@ fn parse_tempo(live_set: &Node) -> Result<Tempo> {
         .map(|s| s.to_string());
 
     if let Some(target_id) = automation_target_id {
-        if let Some(events) = find_tempo_automation_events(&master_track, &target_id)? {
+        if let Some(events) = find_tempo_automation_events(&tempo_track, &target_id)? {
             return Ok(Tempo::from_automation_events(events, manual_bpm));
         }
     }
@@ -72,13 +76,13 @@ fn parse_tempo(live_set: &Node) -> Result<Tempo> {
     Ok(Tempo::Constant(manual_bpm))
 }
 
-/// Locate FloatEvents on a tempo automation envelope on the MasterTrack
+/// Locate FloatEvents on a tempo automation envelope on the tempo track
 /// whose target id matches `target_id`.
 fn find_tempo_automation_events(
-    master_track: &Node,
+    tempo_track: &Node,
     target_id: &str,
 ) -> Result<Option<Vec<TempoPoint>>> {
-    let envelopes_root = match child(master_track, "AutomationEnvelopes") {
+    let envelopes_root = match child(tempo_track, "AutomationEnvelopes") {
         Some(n) => n,
         None => return Ok(None),
     };
@@ -313,6 +317,18 @@ mod tests {
             clip.sample.absolute_path.as_deref(),
             Some(std::path::Path::new("C:/proj/Samples/a.wav"))
         );
+    }
+
+    #[test]
+    fn parses_live_12_main_track() {
+        let xml = r#"<Ableton><LiveSet>
+  <Tracks/>
+  <MainTrack>
+    <DeviceChain><Mixer><Tempo><Manual Value="123"/></Tempo></Mixer></DeviceChain>
+  </MainTrack>
+</LiveSet></Ableton>"#;
+        let project = parse(xml).unwrap();
+        assert_eq!(project.tempo, Tempo::Constant(123.0));
     }
 
     #[test]

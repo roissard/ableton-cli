@@ -165,13 +165,26 @@ ableton-cli prune "/path/to/My Song Project"
 # Actually delete the listed files.
 ableton-cli prune "/path/to/My Song Project" --delete
 
+# Move the listed files under an archive directory, preserving their paths.
+ableton-cli prune "/path/to/My Song Project" --move-to /path/to/archive
+
+# Preview the move without creating folders or changing files.
+ableton-cli prune "/path/to/My Song Project" --move-to /path/to/archive --dry-run
+
 # Write the report to a file instead of stdout.
 ableton-cli prune /path/to/project.als -o prune-report.txt
 ```
 
 Behaviour:
 
-- **Dry-run by default.** Pass `--delete` to actually remove files.
+- **List-only by default.** Pass `--delete` to remove files or `--move-to <DIR>`
+  to move them. These options cannot be used together.
+- `--dry-run` previews a requested delete or move without changing files.
+- Moved files are placed under `<DIR>/<project-folder>/`, preserving their
+  paths relative to the project. Existing destination files are not overwritten.
+- All `.als` files directly inside the project directory are analyzed, and
+  their audio references are combined. Passing a single `.als` file scans its
+  parent directory in the same way.
 - The walk considers **every** `<SampleRef>` in the project XML — not just
   arrangement clips. Samples loaded into instruments (Sampler, Simpler,
   Impulse, drum racks) and convolution IRs are treated as referenced.
@@ -182,9 +195,31 @@ Behaviour:
 - Ableton-owned subdirectories (`Backup/`, `Ableton Project Info/`) are
   skipped.
 - `.asd` analysis sidecars are kept when their sibling audio is referenced
-  and pruned when it isn't.
+  and deleted or moved with their orphaned sibling audio.
+- The report includes the total size of unreferenced files in a human-readable
+  format.
 
 ## Development
+
+### Dev Container
+
+Open the repository in VS Code and select **Reopen in Container** to use the
+Rust development container. Alternatively, start it with Docker Compose:
+
+```bash
+export LOCAL_UID="$(id -u)"
+export LOCAL_GID="$(id -g)"
+docker compose up -d --build
+docker compose exec rust-dev cargo test
+```
+
+The container runs as the host user's UID and GID, preventing root-owned files
+in the workspace. If these variables are not set, Compose uses `1000:1000`.
+
+The container includes `rustfmt`, Clippy, and GDB. The Dev Container also
+installs Rust Analyzer, CodeLLDB, TOML support, and the Crates extension.
+
+### Local development
 
 ```bash
 cargo test                    # run all tests

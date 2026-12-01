@@ -1,0 +1,29 @@
+{
+  "name": "ableton-cli Rust development",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "rust-dev",
+  "workspaceFolder": "/workspace",
+  "containerEnv": {
+    "HOME": "/tmp"
+  },
+  "updateRemoteUserUID": false,
+  "shutdownAction": "stopCompose",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "vadimcn.vscode-lldb",
+        "tamasfe.even-better-toml",
+        "serayuzgur.crates"
+      ],
+      "settings": {
+        "rust-analyzer.check.command": "clippy",
+        "rust-analyzer.cargo.allTargets": true,
+        "editor.formatOnSave": true,
+        "[rust]": {
+          "editor.defaultFormatter": "rust-lang.rust-analyzer"
+        }
+      }
+    }
+  }
+}

@@ -19,8 +19,8 @@ pub enum Command {
     /// by their first occurrence on the timeline.
     Tracklist(TracklistArgs),
 
-    /// List (and optionally delete) audio files in the project directory
-    /// that are not referenced by the project. Dry-run by default.
+    /// List, delete, or move audio files in the project directory that are
+    /// not referenced by the project.
     Prune(PruneArgs),
 }
 
@@ -47,18 +47,26 @@ pub struct TracklistArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct PruneArgs {
-    /// Path to an .als file or a folder containing exactly one .als file.
-    /// The .als parent directory is scanned for unreferenced audio files.
+    /// Path to an .als file or a project folder. All .als files in the folder
+    /// are used to find referenced audio files.
     pub path: PathBuf,
 
     /// Write the report to a file instead of stdout.
     #[arg(short = 'o', long = "output")]
     pub output: Option<PathBuf>,
 
-    /// Actually delete unreferenced files. Without this flag, prune only
-    /// lists candidates (dry-run).
-    #[arg(long = "delete")]
+    /// Actually delete unreferenced files. Conflicts with --move-to.
+    #[arg(long = "delete", conflicts_with = "move_to")]
     pub delete: bool,
+
+    /// Move unreferenced files into this directory, under a folder named
+    /// after the project. Conflicts with --delete.
+    #[arg(long = "move-to", value_name = "DIR", conflicts_with = "delete")]
+    pub move_to: Option<PathBuf>,
+
+    /// Show planned delete or move operations without performing them.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }
 
 impl Cli {
@@ -74,6 +82,8 @@ impl Cli {
                 project_path: args.path,
                 output: args.output,
                 delete: args.delete,
+                move_to: args.move_to,
+                dry_run: args.dry_run,
             }),
         }
     }
@@ -163,6 +173,8 @@ mod tests {
                 assert_eq!(args.path, PathBuf::from("/some/proj"));
                 assert!(args.output.is_none());
                 assert!(!args.delete);
+                assert!(args.move_to.is_none());
+                assert!(!args.dry_run);
             }
             _ => panic!("expected prune"),
         }
@@ -170,12 +182,49 @@ mod tests {
 
     #[test]
     fn parses_prune_with_delete_flag() {
-        let cli =
-            Cli::try_parse_from(["ableton-cli", "prune", "/p.als", "--delete"]).unwrap();
+        let cli = Cli::try_parse_from(["ableton-cli", "prune", "/p.als", "--delete"]).unwrap();
         match cli.command {
-            Command::Prune(args) => assert!(args.delete),
+            Command::Prune(args) => {
+                assert!(args.delete);
+                assert!(args.move_to.is_none());
+                assert!(!args.dry_run);
+            }
             _ => panic!("expected prune"),
         }
+    }
+
+    #[test]
+    fn parses_prune_move_to_and_dry_run() {
+        let cli = Cli::try_parse_from([
+            "ableton-cli",
+            "prune",
+            "/p.als",
+            "--move-to",
+            "/archive",
+            "--dry-run",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Prune(args) => {
+                assert_eq!(args.move_to, Some(PathBuf::from("/archive")));
+                assert!(args.dry_run);
+            }
+            _ => panic!("expected prune"),
+        }
+    }
+
+    #[test]
+    fn rejects_prune_delete_and_move_to_together() {
+        let err = Cli::try_parse_from([
+            "ableton-cli",
+            "prune",
+            "/p.als",
+            "--delete",
+            "--move-to",
+            "/archive",
+        ])
+        .unwrap_err();
+        assert!(err.to_string().contains("cannot be used with"));
     }
 
     #[test]

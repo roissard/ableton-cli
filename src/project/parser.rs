@@ -222,9 +222,7 @@ fn parse_sample_ref_node(sample_ref: &Node) -> Option<SampleRef> {
     let absolute_path = child_value_attr(&file_ref, "Path", "Value")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
-    let relative_path = child_value_attr(&file_ref, "RelativePath", "Value")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
+    let relative_path = parse_relative_path(&file_ref);
     let name = child_value_attr(&file_ref, "Name", "Value")
         .or_else(|| {
             absolute_path
@@ -239,6 +237,32 @@ fn parse_sample_ref_node(sample_ref: &Node) -> Option<SampleRef> {
         absolute_path,
         relative_path,
     })
+}
+
+fn parse_relative_path(file_ref: &Node) -> Option<PathBuf> {
+    let relative_path = child(file_ref, "RelativePath")?;
+    if let Some(value) = relative_path.attribute("Value").filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(value));
+    }
+
+    let mut parts: Vec<String> = relative_path
+        .children()
+        .filter(|node| node.has_tag_name("RelativePathElement"))
+        .filter_map(|node| node.attribute("Dir"))
+        .filter(|dir| !dir.is_empty())
+        .map(str::to_string)
+        .collect();
+    if let Some(name) =
+        child_value_attr(file_ref, "Name", "Value").filter(|name| !name.is_empty())
+    {
+        parts.push(name);
+    }
+
+    if parts.is_empty() {
+        return None;
+    }
+
+    Some(PathBuf::from(parts.join("/")))
 }
 
 fn child<'a, 'input>(node: &Node<'a, 'input>, name: &str) -> Option<Node<'a, 'input>> {
@@ -316,6 +340,34 @@ mod tests {
         assert_eq!(
             clip.sample.absolute_path.as_deref(),
             Some(std::path::Path::new("C:/proj/Samples/a.wav"))
+        );
+        assert_eq!(
+            clip.sample.relative_path.as_deref(),
+            Some(std::path::Path::new("Samples/a.wav"))
+        );
+    }
+
+    #[test]
+    fn parses_relative_path_elements_with_sample_name() {
+        let xml = MIN_PROJECT.replace(
+            r#"<RelativePath Value="Samples/a.wav"/>"#,
+            r#"<RelativePath>
+                <RelativePathElement Dir="Samples"/>
+                <RelativePathElement Dir="Recorded"/>
+              </RelativePath>"#,
+        );
+        let project = parse(&xml).unwrap();
+        let expected = std::path::Path::new("Samples/Recorded/a.wav");
+        assert_eq!(
+            project.audio_tracks[0].clips[0]
+                .sample
+                .relative_path
+                .as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            project.all_sample_refs[0].relative_path.as_deref(),
+            Some(expected)
         );
     }
 
